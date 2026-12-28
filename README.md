@@ -47,6 +47,8 @@ fi
   reporting is never turned on, so the terminal handles clicks on them.
 - The pop-up is a centered box sized to its content. `--fill` stretches the
   border to the whole pane instead, which suits a floating pane.
+- `--banner-fill` turns the banner into a full-width bar when its style has a
+  background. Don't pad it with spaces: those can't follow a resize.
 - The pop-up follows the pane size. When rows run out it drops the blank
   lines, then cuts the body, footer and banner short, in that order. Inputs
   scroll.

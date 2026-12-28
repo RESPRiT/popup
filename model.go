@@ -223,6 +223,7 @@ type section struct {
 	scroll bool
 	rank   int  // lower is kept longer
 	bottom bool // sits on the last row of a filled border
+	bar    bool // is padded to the full width in the banner style
 	rows   int
 }
 
@@ -236,7 +237,10 @@ func (m model) sections(width int, bordered bool) []*section {
 	if !bordered && m.title != "" {
 		add(4, []string{lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(oneLine(m.title), width, "…"))})
 	}
-	add(1, renderText(m.banner, m.bannerStyle, width))
+	if m.banner != "" {
+		add(1, renderText(m.banner, m.bannerStyle, width))
+		out[len(out)-1].bar = m.bannerFill
+	}
 	add(3, renderText(m.body, lipgloss.NewStyle(), width))
 	if len(m.inputs) > 0 {
 		s := &section{scroll: true}
@@ -308,17 +312,8 @@ func (m model) View() string {
 		spare -= len(sections) - 1
 	}
 	fill := m.fill && bordered
-	var lines []string
 	content := 0
-	for i, s := range sections {
-		if gap && i > 0 {
-			lines = append(lines, "")
-		}
-		if fill && s.bottom {
-			lines = append(lines, make([]string, spare)...)
-			spare = 0
-		}
-		lines = append(lines, s.visible(width)...)
+	for _, s := range sections {
 		// Measured over every line, so scrolling does not resize the box.
 		for _, l := range s.lines {
 			w := ansi.StringWidth(l)
@@ -327,6 +322,28 @@ func (m model) View() string {
 			}
 			content = max(content, w)
 		}
+	}
+	title := oneLine(m.title)
+	if bordered && !fill {
+		content = min(width, max(content, ansi.StringWidth(title)+2))
+	} else {
+		content = width
+	}
+
+	var lines []string
+	for i, s := range sections {
+		if gap && i > 0 {
+			lines = append(lines, "")
+		}
+		if fill && s.bottom {
+			lines = append(lines, make([]string, spare)...)
+			spare = 0
+		}
+		visible := s.visible(width)
+		if s.bar {
+			visible = m.bar(visible, content)
+		}
+		lines = append(lines, visible...)
 	}
 
 	if !bordered {
@@ -343,14 +360,27 @@ func (m model) View() string {
 		return strings.Join(lines, "\n")
 	}
 
-	title := oneLine(m.title)
 	if fill {
 		lines = append(lines, make([]string, spare)...)
-		return m.box(lines, title, width)
+		return m.box(lines, title, content)
 	}
-	content = min(width, max(content, ansi.StringWidth(title)+2))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 		m.box(lines, title, content))
+}
+
+// bar pads banner lines to width in the banner's style.
+func (m model) bar(lines []string, width int) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		// The mark on a line cut short is unstyled, and would leave a hole.
+		tail := ""
+		if cut, ok := strings.CutSuffix(l, "…"); ok {
+			l, tail = cut, "…"
+		}
+		pad := max(0, width-ansi.StringWidth(l)-ansi.StringWidth(tail))
+		out[i] = l + m.bannerStyle.Render(tail+strings.Repeat(" ", pad))
+	}
+	return out
 }
 
 // box draws the border around lines, each content columns wide.

@@ -18,7 +18,7 @@ import (
 )
 
 // Version is the user-visible release marker, bumped manually.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // Exit codes. A signal exits with 128 plus its number, as shells report it.
 const (
@@ -56,6 +56,8 @@ Appearance:
                         on its last row, instead of centering a box sized to
                         its content; no effect with --border none
   --banner-style STYLE  default "bold"
+  --banner-fill         extend the banner's background to the full text width,
+                        as a bar: --banner-fill --banner-style "white on red"
   --input-style STYLE   prompts and the selected option; default "cyan"
 
   STYLE is a list of words: bold dim italic underline strike reverse, a
@@ -89,7 +91,7 @@ Other flags: --help, --version
 type config struct {
 	title, banner, body, footer string
 	border                      border
-	fill                        bool
+	fill, bannerFill            bool
 	escOnly                     bool
 	bannerStyle, inputStyle     lipgloss.Style
 	inputs                      []*input
@@ -117,6 +119,7 @@ func parseArgs(args []string) (config, error) {
 		c.escOnly = s == "esc"
 		return nil
 	})
+	fs.BoolVar(&c.bannerFill, "banner-fill", false, "")
 	fs.BoolVar(&c.fill, "fill", false, "")
 	version := fs.Bool("version", false, "")
 

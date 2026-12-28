@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 func mustModel(t *testing.T, args ...string) model {
@@ -258,6 +260,70 @@ func TestScreenDropsEraseBelow(t *testing.T) {
 	}
 }
 
+func TestBannerFill(t *testing.T) {
+	r := lipgloss.DefaultRenderer()
+	old := r.ColorProfile()
+	r.SetColorProfile(termenv.ANSI)
+	defer r.SetColorProfile(old)
+
+	// barWidth is how many columns of a line have a red background.
+	barWidth := func(line string) int {
+		n := 0
+		for _, part := range strings.Split(line, "\x1b[")[1:] {
+			sgr, text, ok := strings.Cut(part, "m")
+			if ok && slices.Contains(strings.Split(sgr, ";"), "41") {
+				n += ansi.StringWidth(text)
+			}
+		}
+		return n
+	}
+	bars := func(m model) (out []int) {
+		for _, l := range strings.Split(m.View(), "\n") {
+			if n := barWidth(l); n > 0 {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	args := func(banner string, more ...string) []string {
+		return append([]string{"--banner", banner, "--banner-style", "bold white on red", "--body", "x", "--footer", "a longer footer line"}, more...)
+	}
+
+	for _, more := range [][]string{{"--fill"}, {"--border", "none"}} {
+		m := mustModel(t, args(" ⚠  Prompt", append(more, "--banner-fill")...)...)
+		for _, size := range [][2]int{{80, 24}, {56, 7}, {30, 7}, {64, 11}} {
+			m = resize(m, size[0], size[1])
+			if got, want := bars(m), []int{size[0] - 4}; !reflect.DeepEqual(got, want) {
+				t.Errorf("%v %v: bars %v, want %v", more, size, got, want)
+			}
+			if !strings.Contains(ansi.Strip(m.View()), "  ⚠  Prompt") {
+				t.Errorf("%v %v: leading space lost", more, size)
+			}
+		}
+	}
+
+	// Every line of a wrapped banner, also when it is cut short.
+	long := strings.Repeat("wrapped banner ", 6)
+	m := resize(mustModel(t, args(long, "--fill", "--banner-fill")...), 34, 12)
+	if got := bars(m); len(got) < 3 || slices.Min(got) != 30 {
+		t.Errorf("wrapped: bars %v", got)
+	}
+	m = resize(m, 34, 6)
+	if got := bars(m); len(got) != 2 || slices.Min(got) != 30 {
+		t.Errorf("cut short: bars %v\n%s", got, m.View())
+	}
+
+	// A centered box keeps its size; without the flag nothing is padded.
+	m = resize(mustModel(t, args("hi", "--banner-fill")...), 80, 24)
+	if got := bars(m); !reflect.DeepEqual(got, []int{len("a longer footer line")}) {
+		t.Errorf("centered: bars %v", got)
+	}
+	m = resize(mustModel(t, args("hi", "--fill")...), 80, 24)
+	if got := bars(m); !reflect.DeepEqual(got, []int{2}) {
+		t.Errorf("without the flag: bars %v", got)
+	}
+}
+
 // Whatever the pane size, the view covers it exactly, and the focused line is shown.
 func TestViewFits(t *testing.T) {
 	long := strings.Repeat("some long text 日本語 ", 8)
@@ -268,7 +334,7 @@ func TestViewFits(t *testing.T) {
 	}
 	inputs = append(inputs[:4:4], append(options, inputs[4:]...)...)
 	for _, border := range []string{"rounded", "none", "fill"} {
-		text := []string{"--border", strings.Replace(border, "fill", "rounded", 1), "--fill=" + strconv.FormatBool(border == "fill"), "--title", long, "--banner", long, "--body", "[" + long + "](x:y)\n" + long, "--footer", long}
+		text := []string{"--border", strings.Replace(border, "fill", "rounded", 1), "--banner-fill", "--fill=" + strconv.FormatBool(border == "fill"), "--title", long, "--banner", long, "--body", "[" + long + "](x:y)\n" + long, "--footer", long}
 		for _, args := range [][]string{text, append(text, inputs...)} {
 			m := mustModel(t, args...)
 			if len(m.inputs) > 0 {
