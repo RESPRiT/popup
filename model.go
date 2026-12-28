@@ -219,7 +219,8 @@ type section struct {
 	lines  []string
 	focus  int
 	scroll bool
-	rank   int // lower is kept longer
+	rank   int  // lower is kept longer
+	bottom bool // sits on the last row of a filled border
 	rows   int
 }
 
@@ -246,7 +247,10 @@ func (m model) sections(width int, bordered bool) []*section {
 		}
 		out = append(out, s)
 	}
-	add(2, renderText(m.footer, lipgloss.NewStyle().Faint(true), width))
+	if m.footer != "" {
+		add(2, renderText(m.footer, lipgloss.NewStyle().Faint(true), width))
+		out[len(out)-1].bottom = true
+	}
 	return out
 }
 
@@ -301,11 +305,16 @@ func (m model) View() string {
 	if gap {
 		spare -= len(sections) - 1
 	}
+	fill := m.fill && bordered
 	var lines []string
 	content := 0
 	for i, s := range sections {
 		if gap && i > 0 {
 			lines = append(lines, "")
+		}
+		if fill && s.bottom {
+			lines = append(lines, make([]string, spare)...)
+			spare = 0
 		}
 		lines = append(lines, s.visible(width)...)
 		// Measured over every line, so scrolling does not resize the box.
@@ -327,10 +336,16 @@ func (m model) View() string {
 				lines[i] = "  " + lines[i]
 			}
 		}
+		// Cover every row: see screen.
+		lines = append(lines, make([]string, max(0, m.height-len(lines)))...)
 		return strings.Join(lines, "\n")
 	}
 
 	title := oneLine(m.title)
+	if fill {
+		lines = append(lines, make([]string, spare)...)
+		return m.box(lines, title, width)
+	}
 	content = min(width, max(content, ansi.StringWidth(title)+2))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 		m.box(lines, title, content))

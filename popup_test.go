@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -184,7 +187,56 @@ func TestControlCharactersAreDropped(t *testing.T) {
 	}
 }
 
-// Whatever the pane size, the view fits it, and the focused line is shown.
+func TestFill(t *testing.T) {
+	const banner, body, footer = "Waiting on a prompt", "Open it", "Press any key"
+	m := mustModel(t, "--fill", "--title", "T", "--banner", banner, "--body", body, "--footer", footer)
+	for w := 24; w <= 90; w++ {
+		for h := 5; h <= 40; h++ {
+			m = resize(m, w, h)
+			lines := strings.Split(ansi.Strip(m.View()), "\n")
+			if len(lines) != h {
+				t.Fatalf("%dx%d: %d lines", w, h, len(lines))
+			}
+			for _, l := range lines {
+				if ansi.StringWidth(l) != w {
+					t.Fatalf("%dx%d: line is not full width: %q", w, h, l)
+				}
+			}
+			if !strings.HasPrefix(lines[1], "│ "+banner) || !strings.HasPrefix(lines[h-2], "│ "+footer) ||
+				!strings.Contains(strings.Join(lines[2:h-2], ""), body) {
+				t.Fatalf("%dx%d: misplaced content:\n%s", w, h, strings.Join(lines, "\n"))
+			}
+		}
+	}
+	// Without a footer the border still reaches the bottom.
+	m = resize(mustModel(t, "--fill", "--body", "x"), 30, 9)
+	if n := len(strings.Split(m.View(), "\n")); n != 9 {
+		t.Errorf("no footer: %d lines", n)
+	}
+	// Borderless pop-ups are unaffected.
+	none := []string{"--border", "none", "--body", "x", "--footer", "y"}
+	if resize(mustModel(t, none...), 30, 9).View() != resize(mustModel(t, append(none, "--fill")...), 30, 9).View() {
+		t.Error("--fill changed a borderless pop-up")
+	}
+}
+
+func TestScreenDropsEraseBelow(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	in := "╯" + ansi.EraseScreenBelow + ansi.CursorPosition(0, 7)
+	if n, err := (screen{f}).Write([]byte(in)); n != len(in) || err != nil {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	got, _ := os.ReadFile(f.Name())
+	if want := "╯" + ansi.CursorPosition(0, 7); string(got) != want {
+		t.Errorf("wrote %q, want %q", got, want)
+	}
+}
+
+// Whatever the pane size, the view covers it exactly, and the focused line is shown.
 func TestViewFits(t *testing.T) {
 	long := strings.Repeat("some long text 日本語 ", 8)
 	inputs := []string{"--text", "Name", "--choice", "Pick " + long, "--confirm", "Sure?"}
@@ -193,8 +245,8 @@ func TestViewFits(t *testing.T) {
 		options = append(options, "--option", fmt.Sprintf("o%d", i))
 	}
 	inputs = append(inputs[:4:4], append(options, inputs[4:]...)...)
-	for _, border := range []string{"rounded", "none"} {
-		text := []string{"--border", border, "--title", long, "--banner", long, "--body", "[" + long + "](x:y)\n" + long, "--footer", long}
+	for _, border := range []string{"rounded", "none", "fill"} {
+		text := []string{"--border", strings.Replace(border, "fill", "rounded", 1), "--fill=" + strconv.FormatBool(border == "fill"), "--title", long, "--banner", long, "--body", "[" + long + "](x:y)\n" + long, "--footer", long}
 		for _, args := range [][]string{text, append(text, inputs...)} {
 			m := mustModel(t, args...)
 			if len(m.inputs) > 0 {
@@ -204,7 +256,7 @@ func TestViewFits(t *testing.T) {
 				for h := 1; h <= 40; h++ {
 					m = resize(m, w, h)
 					lines := strings.Split(m.View(), "\n")
-					if len(lines) > h {
+					if len(lines) != h {
 						t.Fatalf("%s %dx%d: %d lines", border, w, h, len(lines))
 					}
 					for _, l := range lines {

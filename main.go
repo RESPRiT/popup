@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,10 +14,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Version is the user-visible release marker, bumped manually.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // Exit codes. A signal exits with 128 plus its number, as shells report it.
 const (
@@ -46,6 +48,9 @@ Appearance:
   --border BORDER       rounded (default), square, thick, double or none, plus
                         optional style words: "double red". With none, the
                         text fills the pane from the top left.
+  --fill                stretch the border to the whole pane, with the footer
+                        on its last row, instead of centering a box sized to
+                        its content; no effect with --border none
   --banner-style STYLE  default "bold"
   --input-style STYLE   prompts and the selected option; default "cyan"
 
@@ -80,6 +85,7 @@ Other flags: --help, --version
 type config struct {
 	title, banner, body, footer string
 	border                      border
+	fill                        bool
 	bannerStyle, inputStyle     lipgloss.Style
 	inputs                      []*input
 }
@@ -99,6 +105,7 @@ func parseArgs(args []string) (config, error) {
 	fs.StringVar(&borderSpec, "border", borderSpec, "")
 	fs.StringVar(&bannerSpec, "banner-style", bannerSpec, "")
 	fs.StringVar(&inputSpec, "input-style", inputSpec, "")
+	fs.BoolVar(&c.fill, "fill", false, "")
 	version := fs.Bool("version", false, "")
 
 	add := func(k kind) func(string) error {
@@ -155,6 +162,19 @@ func parseArgs(args []string) (config, error) {
 	return c, nil
 }
 
+// screen is the terminal as Bubble Tea writes to it, minus "erase below".
+// After a shrink, Bubble Tea sends that with the cursor still on the last cell
+// it drew, which wipes the corner of a border that reaches the edge. The view
+// always covers every row, so there is never anything below to erase.
+type screen struct{ *os.File }
+
+func (s screen) Write(p []byte) (int, error) {
+	if _, err := s.File.Write(bytes.ReplaceAll(p, []byte(ansi.EraseScreenBelow), nil)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
@@ -191,7 +211,7 @@ func run(args []string) int {
 
 	// Mouse reporting stays off so the terminal keeps handling link clicks.
 	p := tea.NewProgram(newModel(c),
-		tea.WithInput(tty), tea.WithOutput(tty),
+		tea.WithInput(tty), tea.WithOutput(screen{tty}),
 		tea.WithAltScreen(), tea.WithoutSignalHandler())
 	go func() { p.Send(<-sigs) }()
 
