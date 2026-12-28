@@ -154,16 +154,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// By type, because a quick double esc arrives as alt+esc.
+	if msg.Type == tea.KeyEsc || msg.Type == tea.KeyCtrlC {
+		return m, tea.Quit
+	}
 	if len(m.inputs) == 0 {
-		if msg.Paste {
+		if msg.Paste || m.escOnly {
 			return m, nil
 		}
 		return m, tea.Quit
 	}
 	in, k := m.inputs[m.focus], msg.String()
 	switch k {
-	case "esc", "ctrl+c":
-		return m, tea.Quit
 	case "enter":
 		return m.accept()
 	case "tab":

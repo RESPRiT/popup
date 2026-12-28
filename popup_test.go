@@ -64,6 +64,7 @@ func TestParseArgsErrors(t *testing.T) {
 		{"--body", "x", "--banner-style", "wat"},
 		{"--body", "x", "--input-style", "on"},
 		{"--body", "x", "--border", "wavy"},
+		{"--body", "x", "--dismiss", "enter"},
 	} {
 		if _, err := parseArgs(args); err == nil {
 			t.Errorf("parseArgs(%q) succeeded", args)
@@ -86,6 +87,27 @@ func TestAnyKeyDismissesWithoutInputs(t *testing.T) {
 		m, quit := press(t, mustModel(t, "--body", "hi"), k)
 		if !quit || m.submitted {
 			t.Errorf("%s: quit=%v submitted=%v", k, quit, m.submitted)
+		}
+	}
+}
+
+func TestDismissEsc(t *testing.T) {
+	m := mustModel(t, "--body", "hi", "--dismiss", "esc")
+	for _, msg := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("x")},
+		{Type: tea.KeyRunes, Runes: []rune("x"), Alt: true},
+		{Type: tea.KeyRunes, Runes: []rune("esc"), Paste: true},
+		{Type: tea.KeyRunes, Runes: []rune("\x1b"), Paste: true},
+		{Type: tea.KeyEnter}, {Type: tea.KeySpace}, {Type: tea.KeyUp}, {Type: tea.KeyTab},
+	} {
+		if _, cmd := m.Update(msg); cmd != nil {
+			t.Errorf("%q dismissed", msg)
+		}
+	}
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyEsc}, {Type: tea.KeyEsc, Alt: true}, {Type: tea.KeyCtrlC}} {
+		next, cmd := m.Update(msg)
+		if cmd == nil || next.(model).submitted {
+			t.Errorf("%q did not dismiss", msg)
 		}
 	}
 }

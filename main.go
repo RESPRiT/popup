@@ -18,7 +18,7 @@ import (
 )
 
 // Version is the user-visible release marker, bumped manually.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // Exit codes. A signal exits with 128 plus its number, as shells report it.
 const (
@@ -44,6 +44,10 @@ Inputs (repeatable, shown in the order given):
   --option TEXT         an option for the preceding --choice
   --confirm LABEL       yes or no; starts on no
 
+Behavior:
+  --dismiss KEYS        what dismisses a pop-up without inputs: any (default),
+                        or esc for only esc and ctrl+c
+
 Appearance:
   --border BORDER       rounded (default), square, thick, double or none, plus
                         optional style words: "double red". With none, the
@@ -63,7 +67,7 @@ Links: [label](scheme:target) in the banner, body or footer becomes an OSC 8
 hyperlink. Any scheme works. Write \[ for a literal bracket.
 
 Keys:
-  no inputs    any key dismisses
+  no inputs    any key dismisses, or only esc and ctrl+c with --dismiss esc
   inputs       enter accepts and moves on, submitting after the last;
                tab/shift+tab move between inputs; arrows (or j/k, h/l) select;
                y/n answer a confirm; esc or ctrl+c dismisses
@@ -86,6 +90,7 @@ type config struct {
 	title, banner, body, footer string
 	border                      border
 	fill                        bool
+	escOnly                     bool
 	bannerStyle, inputStyle     lipgloss.Style
 	inputs                      []*input
 }
@@ -105,6 +110,13 @@ func parseArgs(args []string) (config, error) {
 	fs.StringVar(&borderSpec, "border", borderSpec, "")
 	fs.StringVar(&bannerSpec, "banner-style", bannerSpec, "")
 	fs.StringVar(&inputSpec, "input-style", inputSpec, "")
+	fs.Func("dismiss", "", func(s string) error {
+		if s != "any" && s != "esc" {
+			return errors.New("must be any or esc")
+		}
+		c.escOnly = s == "esc"
+		return nil
+	})
 	fs.BoolVar(&c.fill, "fill", false, "")
 	version := fs.Bool("version", false, "")
 

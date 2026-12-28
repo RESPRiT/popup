@@ -35,7 +35,7 @@ fi
 | Exit code | Meaning |
 | --- | --- |
 | 0 | submitted (a "no" is an answer too) |
-| 1 | dismissed; with no inputs, any key does this |
+| 1 | dismissed; with no inputs, any key does this unless `--dismiss esc` is set |
 | 2 | error, explained on stderr |
 | 129, 130, 143 | closed by SIGHUP, SIGINT, SIGTERM |
 
